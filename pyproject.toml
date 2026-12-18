@@ -1,0 +1,28 @@
+[project]
+name = "subhub"
+version = "0.1.0"
+description = "SubHub - subscription and node health-check integration tool (local only)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "pyyaml>=6.0",
+    "requests>=2.31",
+    "cryptography>=42.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["subhub*"]
+
+[tool.pytest.ini_options]
+markers = ["slow: 真实网络集成测试, 耗时长"]
