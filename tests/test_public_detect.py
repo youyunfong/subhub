@@ -1,4 +1,4 @@
-from subhub.public_detect import public_signals
+from nodesift.public_detect import public_signals
 
 
 def test_public_signals_matches_tg_channel():

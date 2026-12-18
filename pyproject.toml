@@ -1,7 +1,7 @@
 [project]
-name = "subhub"
+name = "nodesift"
 version = "0.1.0"
-description = "SubHub - subscription and node health-check integration tool (local only)"
+description = "NodeSift - subscription and node health-check integration tool (local only)"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
@@ -22,7 +22,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["subhub*"]
+include = ["nodesift*"]
 
 [tool.pytest.ini_options]
 markers = ["slow: 真实网络集成测试, 耗时长"]

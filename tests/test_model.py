@@ -1,6 +1,6 @@
 """model.py 测试：指纹稳定性与 mihomo proxies 解析。"""
 
-from subhub.model import Node, fingerprint_of, node_from_mihomo_proxy
+from nodesift.model import Node, fingerprint_of, node_from_mihomo_proxy
 
 
 def test_fingerprint_stable():

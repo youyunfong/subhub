@@ -204,7 +204,7 @@ def start_probe_task(app: FastAPI, nodes: list[dict]) -> str:
         target=_probe_task_runner,
         args=(task_id, app.state.prober, nodes, tasks),
         daemon=True,
-        name=f"subhub-probe-{task_id[:8]}",
+        name=f"nodesift-probe-{task_id[:8]}",
     ).start()
     return task_id
 
@@ -217,7 +217,7 @@ def start_checkup_task(app: FastAPI) -> str:
         target=_checkup_task_runner,
         args=(task_id, app.state.db_path, app.state.prober, tasks),
         daemon=True,
-        name=f"subhub-checkup-{task_id[:8]}",
+        name=f"nodesift-checkup-{task_id[:8]}",
     ).start()
     return task_id
 
@@ -230,7 +230,7 @@ def _startup_checkup_runner(db_path: str, prober: Prober) -> None:
         run_checkup(store, prober)
     except Exception as exc:  # noqa: BLE001 - 补跑失败不致命
         print(
-            f"[subhub] 启动自动体检失败（可手动 POST /api/checkup 重试）：{exc}",
+            f"[nodesift] 启动自动体检失败（可手动 POST /api/checkup 重试）：{exc}",
             file=sys.stderr,
         )
     finally:
@@ -259,9 +259,9 @@ def _mount_frontend(app: FastAPI) -> None:
 
 
 def create_app(data_dir: str | None = None, bin_path: str | None = None) -> FastAPI:
-    """构建 SubHub FastAPI 应用。
+    """构建 NodeSift FastAPI 应用。
 
-    - data_dir：默认仓库根 data/，内含 subhub.db、backups/、output/；
+    - data_dir：默认仓库根 data/，内含 nodesift.db、backups/、output/；
     - bin_path：默认仓库根 bin/mihomo.exe；
     - lifespan 启动开 Store、构造 Prober；体检过期则后台线程补跑；
       关闭时 store.close()。
@@ -270,7 +270,7 @@ def create_app(data_dir: str | None = None, bin_path: str | None = None) -> Fast
 
     resolved_data_dir = Path(data_dir) if data_dir else DEFAULT_DATA_DIR
     resolved_bin = str(bin_path) if bin_path else str(DEFAULT_BIN_PATH)
-    db_path = str(resolved_data_dir / "subhub.db")
+    db_path = str(resolved_data_dir / "nodesift.db")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -288,13 +288,13 @@ def create_app(data_dir: str | None = None, bin_path: str | None = None) -> Fast
                 target=_startup_checkup_runner,
                 args=(db_path, app.state.prober),
                 daemon=True,
-                name="subhub-startup-checkup",
+                name="nodesift-startup-checkup",
             ).start()
 
         yield
         store.close()
 
-    app = FastAPI(title="SubHub", version=APP_VERSION, lifespan=lifespan)
+    app = FastAPI(title="NodeSift", version=APP_VERSION, lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError):

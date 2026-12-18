@@ -1,4 +1,4 @@
-# SubHub bin
+# NodeSift bin
 
 本目录存放 mihomo 探针核心。
 

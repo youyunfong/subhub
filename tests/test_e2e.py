@@ -5,7 +5,7 @@
 
 隔离保证：
 - 独立临时 data_dir（tmp_path），绝不碰仓库 data/ 真实库；
-- fixture monkeypatch subhub.app 的 is_overdue 恒 False，防止 lifespan
+- fixture monkeypatch nodesift.app 的 is_overdue 恒 False，防止 lifespan
   空库自动补跑体检的后台线程起第二个 mihomo 与主流程抢探针端口；
 - mihomo 子进程回收由 Prober.probe 的 finally 保证（terminate -> kill）。
 
@@ -25,8 +25,8 @@ import pytest
 import yaml
 from httpx import ASGITransport, AsyncClient
 
-import subhub.app as app_module
-from subhub.app import create_app
+import nodesift.app as app_module
+from nodesift.app import create_app
 
 # 现役 working-nodes.yaml（本机 Clash Verge profile，112 个真实节点）
 _PROFILE_PATH = (
@@ -68,7 +68,7 @@ def data_dir(tmp_path: Path) -> Path:
 async def client(data_dir: Path, monkeypatch):
     """手动跑 lifespan 的 AsyncClient，真实 Prober、真实网络。
 
-    monkeypatch subhub.app 里引用的 doctor.is_overdue 为恒 False：
+    monkeypatch nodesift.app 里引用的 doctor.is_overdue 为恒 False：
     空库 get_last_checkup() 返回 None 会让 lifespan 认为体检过期，
     后台线程自动补跑会起第二个真探针，与 e2e 主流程抢 17890 段端口。
     """
@@ -258,5 +258,5 @@ async def test_e2e_uses_isolated_data_dir(client: AsyncClient, data_dir: Path):
     assert str(data_dir) in str(Path(merge_resp.json()["backup_path"]))
 
     # 库文件在临时 data_dir，真实 data/ 不被本次测试触碰
-    assert (data_dir / "subhub.db").is_file()
+    assert (data_dir / "nodesift.db").is_file()
     assert (data_dir / "backups").is_dir()

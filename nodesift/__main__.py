@@ -1,6 +1,6 @@
-"""python -m subhub 入口：起本地 FastAPI 服务（只绑 127.0.0.1）。
+"""python -m nodesift 入口：起本地 FastAPI 服务（只绑 127.0.0.1）。
 
-    python -m subhub [--port 9938] [--data-dir data] [--bin-path bin/mihomo.exe]
+    python -m nodesift [--port 9938] [--data-dir data] [--bin-path bin/mihomo.exe]
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from .app import DEFAULT_BIN_PATH, DEFAULT_DATA_DIR, create_app
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="subhub",
-        description="SubHub 本地订阅/节点体检服务（仅绑定 127.0.0.1）",
+        prog="nodesift",
+        description="NodeSift 本地订阅/节点体检服务（仅绑定 127.0.0.1）",
     )
     parser.add_argument(
         "--port",

@@ -6,10 +6,10 @@ import time
 
 import pytest
 
-from subhub.doctor import CheckupReport, is_overdue, run_checkup
-from subhub.model import Node, fingerprint_of
-from subhub.prober import ProbeReport, ProbeResult
-from subhub.store import Store
+from nodesift.doctor import CheckupReport, is_overdue, run_checkup
+from nodesift.model import Node, fingerprint_of
+from nodesift.prober import ProbeReport, ProbeResult
+from nodesift.store import Store
 
 
 class MockProber:

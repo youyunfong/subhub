@@ -6,8 +6,8 @@ import tempfile
 
 import pytest
 
-from subhub.model import Node, fingerprint_of
-from subhub.store import (
+from nodesift.model import Node, fingerprint_of
+from nodesift.store import (
     Store,
     _B64_PREFIX,
     _DPAPI_PREFIX,

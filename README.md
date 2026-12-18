@@ -1,8 +1,8 @@
-# SubHub
+# NodeSift
 
 本地订阅 / 节点体检整合工具：粘贴任意订阅或节点 URI，真实测活后把可用节点整合进本地节点库，一键导出 Clash/mihomo 配置。
 
-**它不做什么**：SubHub 只管理自己的本地节点库与导出文件，**绝不读写、绝不修改 Clash Verge 的任何配置或 profile 文件**。把导出结果接入 Clash Verge 完全是手动操作（见下文"接入 Clash Verge"）。服务仅绑定 `127.0.0.1`，凭据在本地 SQLite 中以 Windows DPAPI 加密存储。
+**它不做什么**：NodeSift 只管理自己的本地节点库与导出文件，**绝不读写、绝不修改 Clash Verge 的任何配置或 profile 文件**。把导出结果接入 Clash Verge 完全是手动操作（见下文"接入 Clash Verge"）。服务仅绑定 `127.0.0.1`，凭据在本地 SQLite 中以 Windows DPAPI 加密存储。
 
 ## 快速开始
 
@@ -11,7 +11,7 @@
 pip install -e ".[dev]"
 
 # 启动本地服务（仅绑 127.0.0.1，默认端口 9938）
-python -m subhub
+python -m nodesift
 
 # 浏览器打开
 # http://127.0.0.1:9938
@@ -26,7 +26,7 @@ python -m subhub
 3. **测活**：点击开始测活，服务起自带 mihomo 核心子进程，对每个节点真实发 3 次探测（`http://www.gstatic.com/generate_204`），并内置一个必死对照节点做批次自检——对照节点竟然活了则整批结果作废；
 4. **整合入库**：测活完成后选择只收存活节点（stable/flaky），入库时按"server|port|protocol|username|password"指纹去重，写库前先快照备份到 `data/backups/`；
 5. **导出**："输出"页选择格式后弹出系统"另存为"对话框，自行选择保存位置（Clash YAML 含 🚀 节点选择 / ♻️ 自动选择 / 地区分组与 MATCH 规则，也支持 base64 节点列表、sing-box JSON）；成功导出的 Clash 文件会记为首页展示的"主文件"；
-6. **手动接入 Clash Verge**：在 Clash Verge 中打开 **订阅 → 新建 → 类型选"本地"，导入你刚刚导出的 Clash YAML 文件**，再在订阅页启用该配置即可。全程由你手动完成，SubHub 不碰 Clash Verge 的任何文件。
+6. **手动接入 Clash Verge**：在 Clash Verge 中打开 **订阅 → 新建 → 类型选"本地"，导入你刚刚导出的 Clash YAML 文件**，再在订阅页启用该配置即可。全程由你手动完成，NodeSift 不碰 Clash Verge 的任何文件。
 
 ## bin/mihomo.exe 探针核心
 

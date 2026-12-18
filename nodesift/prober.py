@@ -210,7 +210,7 @@ class Prober:
 
         report = ProbeReport()
         own_dir = self.work_dir is None
-        work_dir = self.work_dir or tempfile.mkdtemp(prefix="subhub-probe-")
+        work_dir = self.work_dir or tempfile.mkdtemp(prefix="nodesift-probe-")
         work_dir = os.path.abspath(work_dir)
         os.makedirs(work_dir, exist_ok=True)
         config_path = os.path.join(work_dir, "probe-config.yaml")

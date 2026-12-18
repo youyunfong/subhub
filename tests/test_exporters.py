@@ -8,12 +8,12 @@ import json
 
 import yaml
 
-from subhub.exporters import clash, singbox
-from subhub.exporters import base64list
-from subhub.exporters.clash import AUTO_GROUP, SELECT_GROUP, region_of
-from subhub.merger import node_to_mihomo_proxy
-from subhub.model import Node, fingerprint_of
-from subhub.sniffers.uri import parse_uri
+from nodesift.exporters import clash, singbox
+from nodesift.exporters import base64list
+from nodesift.exporters.clash import AUTO_GROUP, SELECT_GROUP, region_of
+from nodesift.merger import node_to_mihomo_proxy
+from nodesift.model import Node, fingerprint_of
+from nodesift.sniffers.uri import parse_uri
 
 
 def make_node(
@@ -81,7 +81,7 @@ def test_clash_export_yaml_roundtrip(tmp_path):
 
     text = path.read_text(encoding="utf-8")
     # 头注释在文件头
-    assert text.startswith("# SubHub")
+    assert text.startswith("# NodeSift")
     assert "生成时间" in text.split("\n")[1]
     assert "节点数：4" in text
 

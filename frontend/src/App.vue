@@ -168,7 +168,7 @@ function onNavigate(target) {
           <n-layout-sider bordered content-style="padding: 18px 12px;" :width="208">
             <div class="brand">
               <span class="brand-mark"><IntegrateIcon /></span>
-              <span class="brand-name">SubHub</span>
+              <span class="brand-name">NodeSift</span>
             </div>
             <n-menu v-model:value="view" :options="menuOptions" />
           </n-layout-sider>

@@ -4,7 +4,7 @@ import zh from "./locales/zh.js";
 import en from "./locales/en.js";
 
 const DICTS = { zh, en };
-const STORAGE_KEY = "subhub.locale";
+const STORAGE_KEY = "nodesift.locale";
 
 function initialLocale() {
   try {

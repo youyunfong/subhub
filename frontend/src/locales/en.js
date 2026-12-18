@@ -191,6 +191,6 @@ export default {
     error: "Error",
     ok: "OK",
     loading: "Loading…",
-    networkError: "Cannot reach the local service — is python -m subhub running?",
+    networkError: "Cannot reach the local service — is python -m nodesift running?",
   },
 };

@@ -112,7 +112,7 @@ def export(nodes: list[Node], path: str) -> str:
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     header = (
-        f"# SubHub 生成的 mihomo 配置\n"
+        f"# NodeSift 生成的 mihomo 配置\n"
         f"# 生成时间：{now}\n"
         f"# 节点数：{len(nodes)}\n"
     )

@@ -3,7 +3,7 @@ import { h } from "vue";
 
 function svgIcon(ds) {
   return {
-    name: "SubHubIcon",
+    name: "NodeSiftIcon",
     render() {
       return h(
         "svg",

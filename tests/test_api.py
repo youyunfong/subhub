@@ -23,10 +23,10 @@ from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-import subhub.app as app_module
-from subhub import savedialog
-from subhub.app import create_app
-from subhub.prober import ProbeReport, ProbeResult
+import nodesift.app as app_module
+from nodesift import savedialog
+from nodesift.app import create_app
+from nodesift.prober import ProbeReport, ProbeResult
 
 # -- FakeProber ----------------------------------------------------------------
 
@@ -321,7 +321,7 @@ def _vless_uri(name: str, server: str) -> str:
 @pytest.mark.anyio
 async def test_probe_text_then_merge_text_full_flow(client: AsyncClient):
     """probe-text(text) -> done -> merge-text 入库：凭据全链路不出服务端。"""
-    import subhub.api as api_module
+    import nodesift.api as api_module
 
     text = "\n".join(
         [_vless_uri("t-1", "t1.example.com"), _vless_uri("t-2", "t2.example.com")]

@@ -10,8 +10,8 @@ from urllib.parse import quote
 import pytest
 import requests
 
-from subhub.sniffers.detect import DetectResult, detect
-from subhub.sniffers.uri import parse_uri
+from nodesift.sniffers.detect import DetectResult, detect
+from nodesift.sniffers.uri import parse_uri
 
 
 def b64_std(text: str) -> str:
@@ -397,7 +397,7 @@ def test_url_download_success(monkeypatch):
     """URL 下载成功 -> 对内容判别并记录 downloaded_from。"""
     import requests as requests_mod
 
-    from subhub.sniffers import detect as detect_mod
+    from nodesift.sniffers import detect as detect_mod
 
     url = "https://sub.example.com/api/v1/client/subscribe?token=abc"
 
@@ -431,7 +431,7 @@ def test_url_download_network_failure(monkeypatch):
     """URL 下载网络失败 -> kind=unknown + note 说明。"""
     import requests as requests_mod
 
-    from subhub.sniffers import detect as detect_mod
+    from nodesift.sniffers import detect as detect_mod
 
     class _FakeSession:
         trust_env = None
@@ -452,7 +452,7 @@ def test_url_download_text_plain_without_charset_uses_utf8(monkeypatch):
     """text/plain 无 charset：按 ISO-8859-1 解码会破坏 emoji/中文 YAML，应按 UTF-8。"""
     import requests as requests_mod
 
-    from subhub.sniffers import detect as detect_mod
+    from nodesift.sniffers import detect as detect_mod
 
     yaml_text = (
         "proxies:\n"
@@ -485,7 +485,7 @@ def test_url_download_uses_trust_env_false(monkeypatch):
     """下载用的 session 必须 trust_env=False（防走系统代理）。"""
     import requests as requests_mod
 
-    from subhub.sniffers import detect as detect_mod
+    from nodesift.sniffers import detect as detect_mod
 
     seen = {}
 

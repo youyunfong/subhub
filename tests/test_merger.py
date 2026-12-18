@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from subhub.merger import (
+from nodesift.merger import (
     MergeDiff,
     apply_merge,
     merge,
     node_to_mihomo_proxy,
     snapshot_nodes,
 )
-from subhub.model import Node, node_from_mihomo_proxy
-from subhub.store import Store
+from nodesift.model import Node, node_from_mihomo_proxy
+from nodesift.store import Store
 
 
 def make_proxy(

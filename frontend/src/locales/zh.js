@@ -191,6 +191,6 @@ export default {
     error: "出错了",
     ok: "好",
     loading: "加载中…",
-    networkError: "无法连接本地服务，请确认 python -m subhub 已启动",
+    networkError: "无法连接本地服务，请确认 python -m nodesift 已启动",
   },
 };

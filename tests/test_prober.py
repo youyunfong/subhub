@@ -10,7 +10,7 @@ import subprocess
 import pytest
 import yaml
 
-from subhub.prober import (
+from nodesift.prober import (
     CONTROL_NAME,
     Prober,
     ProbeReport,
