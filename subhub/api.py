@@ -237,6 +237,18 @@ async def merge_text(payload: dict, request: Request) -> dict:
                 "skipped": len(diff.skipped_names),
                 "backup_path": None,
             }
+        backup_path = None
+        if diff.added_names:
+            backup_path = apply_merge(
+                store, diff, nodes, source, data_dir=request.app.state.data_dir
+            )
+        # upsert 之后回写延迟（早退分支的重复节点也已在库, 同样能查到）
+        report = snapshot.get("report") or {}
+        for r in report.get("results", []):
+            if r.get("verdict") in ("stable", "flaky") and r.get("latency_ms") is not None:
+                fp = store.fingerprint_by_name(str(r.get("name", "")))
+                if fp:
+                    store.record_success(fp, int(r["latency_ms"]))
         if not diff.added_names:
             async with _STASH_LOCK:
                 _TEXT_STASH.pop(task_id, None)
@@ -245,9 +257,6 @@ async def merge_text(payload: dict, request: Request) -> dict:
                 "skipped": len(diff.skipped_names),
                 "backup_path": None,
             }
-        backup_path = apply_merge(
-            store, diff, nodes, source, data_dir=request.app.state.data_dir
-        )
         async with _STASH_LOCK:
             _TEXT_STASH.pop(task_id, None)
         return {

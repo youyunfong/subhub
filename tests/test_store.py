@@ -292,3 +292,10 @@ def test_empty_string_credential_roundtrip(store: Store):
     assert got is not None
     assert got.username == ""
     assert got.password == ""
+
+
+def test_fingerprint_by_name(store):
+    node = make_node()
+    store.upsert(node)
+    assert store.fingerprint_by_name(node.name) == node.fingerprint
+    assert store.fingerprint_by_name('不存在') is None

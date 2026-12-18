@@ -251,6 +251,13 @@ class Store:
         ).fetchone()
         return None if row is None else self._row_to_node(row)
 
+    def fingerprint_by_name(self, name: str) -> str | None:
+        """按节点名查指纹，不存在返回 None（测活结果按 name 回写延迟用）。"""
+        row = self._conn.execute(
+            "SELECT fingerprint FROM nodes WHERE name = ?", (name,)
+        ).fetchone()
+        return None if row is None else row[0]
+
     def all(self) -> list[Node]:
         """返回全部节点，按 name 排序便于展示稳定。"""
         rows = self._conn.execute("SELECT * FROM nodes ORDER BY name").fetchall()

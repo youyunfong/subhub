@@ -313,6 +313,9 @@ async def test_probe_text_then_merge_text_full_flow(client: AsyncClient):
 
     payload = (await client.get("/api/nodes")).json()
     assert payload["count"] == 2
+    # 测活得出的延迟应已回写进库（导出排序依赖此值）
+    latencies = {n["name"]: n["avg_latency_ms"] for n in payload["nodes"]}
+    assert all(v is not None and v > 0 for v in latencies.values()), latencies
     # 入库后 stash 清空，重复 merge-text -> 404
     resp2 = await client.post(
         "/api/merge-text", json={"task_id": task_id, "source": "manual"}
