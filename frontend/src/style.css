@@ -1,0 +1,42 @@
+/* 全局样式：交给 naive-ui 主题，这里只做最基础的页面骨架。 */
+
+body {
+  margin: 0;
+  font-family: system-ui, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+
+.page-title {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.page-subtitle {
+  opacity: 0.75;
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+.mono {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.15s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}

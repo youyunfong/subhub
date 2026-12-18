@@ -1,9 +1,12 @@
-"""/api 路由：parse / probe / merge / checkup / nodes / removals / export / health / ws。
+"""/api 路由：parse / probe / probe-text / merge / merge-text / checkup /
+nodes / removals / export / health / ws。
 
 约定：
 - 全部 async def，直接在事件循环线程访问 app.state.store（连接无跨线程共享）；
 - 任何异常都包成 {"detail": str} 的 400/404/500，不裸抛；
-- GET /api/nodes 不回传凭据（直接省略 username/password 字段）。
+- GET /api/nodes 不回传凭据（直接省略 username/password 字段）；
+- probe-text/merge-text 的完整节点（含凭据）只在服务端内存流转：
+  detect 之后暂存 _TEXT_STASH，入库后即弃，绝不出现在任何响应体。
 """
 
 from __future__ import annotations
@@ -137,6 +140,121 @@ async def start_probe(payload: dict, request: Request) -> dict:
             raise ApiError(400, "nodes 不能为空")
         task_id = start_probe_task(request.app, nodes)
         return {"task_id": task_id}
+    except ApiError as exc:
+        return _error(exc.status_code, exc.message)
+    except Exception as exc:  # noqa: BLE001
+        return _error(500, f"{type(exc).__name__}: {exc}")
+
+
+# probe-text 暂存：task_id -> 完整节点列表（凭据只在服务端内存流转，不回传前端）
+_TEXT_STASH: dict[str, list[dict]] = {}
+_STASH_LOCK = asyncio.Lock()
+
+
+@api_router.post("/probe-text")
+async def start_probe_text(payload: dict, request: Request) -> dict:
+    """从粘贴文本一步启动测活：detect 解析 + 建 probe 任务。
+
+    背景：/api/parse 只回脱敏 preview，前端拿不到含凭据的完整节点，
+    无法直接调 /api/probe 或 /api/merge。该端点在服务端 detect(text)
+    得到完整 proxy 列表，暂存到内存（task_id 索引），再建探测任务。
+    返回 task_id + 与当前库的差异预览（added/skipped）。
+
+    body: {"text": str, "source": str}
+    """
+    try:
+        text = payload.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ApiError(400, "text 必须是非空字符串")
+        source = payload.get("source")
+        if not isinstance(source, str) or not source.strip():
+            raise ApiError(400, "source 必须是非空字符串")
+
+        result = detect(text)
+        if not result.nodes:
+            raise ApiError(400, result.note or "无法识别输入内容")
+        nodes = _require_nodes(result.nodes)
+
+        diff = merge(request.app.state.store, nodes, source)
+        task_id = start_probe_task(request.app, nodes)
+        async with _STASH_LOCK:
+            _TEXT_STASH[task_id] = list(nodes)
+        return {
+            "task_id": task_id,
+            "kind": result.kind,
+            "node_count": len(nodes),
+            "downloaded_from": result.downloaded_from,
+            "note": result.note,
+            "added_names": list(diff.added_names),
+            "skipped_names": list(diff.skipped_names),
+        }
+    except ApiError as exc:
+        return _error(exc.status_code, exc.message)
+    except Exception as exc:  # noqa: BLE001
+        return _error(500, f"{type(exc).__name__}: {exc}")
+
+
+@api_router.post("/merge-text")
+async def merge_text(payload: dict, request: Request) -> dict:
+    """把 probe-text 暂存的完整节点合并入库（凭据全程不出服务端）。
+
+    body: {"task_id": str, "source": str, "only_alive": bool, "dry_run": bool}
+    - 任务未 done -> 400；stash 不存在 -> 404；
+    - only_alive=true 只合并存活（stable/flaky）节点；
+    - dry_run=true 只返回 added/skipped 预览不写库（backup_path=null）。
+    """
+    try:
+        task_id = payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ApiError(400, "task_id 必须是非空字符串")
+        source = payload.get("source")
+        if not isinstance(source, str) or not source.strip():
+            raise ApiError(400, "source 必须是非空字符串")
+
+        async with _STASH_LOCK:
+            nodes = _TEXT_STASH.get(task_id)
+        if not nodes:
+            raise ApiError(404, f"找不到测活会话：{task_id}（可能已入库）")
+
+        snapshot = request.app.state.tasks.snapshot(task_id)
+        if snapshot is None or snapshot.get("status") != "done":
+            raise ApiError(400, "测活任务未完成，不能入库")
+
+        nodes = list(nodes)
+        if payload.get("only_alive") and snapshot.get("report") is not None:
+            alive = {
+                str(r.get("name", ""))
+                for r in snapshot["report"].get("results", [])
+                if r.get("verdict") in ("stable", "flaky")
+            }
+            nodes = [p for p in nodes if str(p.get("name", "")) in alive]
+
+        store = request.app.state.store
+        diff = merge(store, nodes, source)
+        if payload.get("dry_run"):
+            return {
+                "added": len(diff.added_names),
+                "skipped": len(diff.skipped_names),
+                "backup_path": None,
+            }
+        if not diff.added_names:
+            async with _STASH_LOCK:
+                _TEXT_STASH.pop(task_id, None)
+            return {
+                "added": 0,
+                "skipped": len(diff.skipped_names),
+                "backup_path": None,
+            }
+        backup_path = apply_merge(
+            store, diff, nodes, source, data_dir=request.app.state.data_dir
+        )
+        async with _STASH_LOCK:
+            _TEXT_STASH.pop(task_id, None)
+        return {
+            "added": len(diff.added_names),
+            "skipped": len(diff.skipped_names),
+            "backup_path": str(backup_path),
+        }
     except ApiError as exc:
         return _error(exc.status_code, exc.message)
     except Exception as exc:  # noqa: BLE001

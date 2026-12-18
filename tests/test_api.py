@@ -261,6 +261,157 @@ async def test_probe_empty_nodes_400(client: AsyncClient):
     assert "detail" in resp.json()
 
 
+# -- probe-text / merge-text（凭据不出服务端的 text 直达链路）-----------------------
+
+
+def _vless_uri(name: str, server: str) -> str:
+    """构造一个可被 detect 识别的 vless URI。"""
+    return (
+        f"vless://11111111-2222-3333-4444-555555555555@{server}:443"
+        f"?security=reality&pbk=PUBKEY&sid=SID#{name}"
+    )
+
+
+@pytest.mark.anyio
+async def test_probe_text_then_merge_text_full_flow(client: AsyncClient):
+    """probe-text(text) -> done -> merge-text 入库：凭据全链路不出服务端。"""
+    import subhub.api as api_module
+
+    text = "\n".join(
+        [_vless_uri("t-1", "t1.example.com"), _vless_uri("t-2", "t2.example.com")]
+    )
+    resp = await client.post(
+        "/api/probe-text", json={"text": text, "source": "manual"}
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["kind"] == "node-uri"
+    assert data["node_count"] == 2
+    assert sorted(data["added_names"]) == ["t-1", "t-2"]
+    assert data["skipped_names"] == []
+    task_id = data["task_id"]
+
+    # stash 里应有两个完整节点（uuid 凭据在服务端内存）
+    assert len(api_module._TEXT_STASH[task_id]) == 2
+
+    done = await _poll_until_done(client, task_id)
+    assert done["status"] == "done", done
+    assert done["report"]["self_check_passed"] is True
+
+    # merge-text 前库是空的
+    assert (await client.get("/api/nodes")).json()["count"] == 0
+    resp = await client.post(
+        "/api/merge-text",
+        json={"task_id": task_id, "source": "manual", "only_alive": True},
+    )
+    assert resp.status_code == 200, resp.text
+    applied = resp.json()
+    assert applied["added"] == 2
+    assert applied["skipped"] == 0
+    backup = Path(applied["backup_path"])
+    assert backup.is_file()
+
+    payload = (await client.get("/api/nodes")).json()
+    assert payload["count"] == 2
+    # 入库后 stash 清空，重复 merge-text -> 404
+    resp2 = await client.post(
+        "/api/merge-text", json={"task_id": task_id, "source": "manual"}
+    )
+    assert resp2.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_probe_text_merge_text_dry_run_and_dup(client: AsyncClient):
+    """dry_run 不写库；重复节点 apply 时 skipped=2、backup_path=null。"""
+    text = "\n".join(
+        [_vless_uri("d-1", "d1.example.com"), _vless_uri("d-2", "d2.example.com")]
+    )
+    resp = await client.post(
+        "/api/probe-text", json={"text": text, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    task_id = resp.json()["task_id"]
+    await _poll_until_done(client, task_id)
+
+    resp = await client.post(
+        "/api/merge-text",
+        json={"task_id": task_id, "source": "manual", "dry_run": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["added"] == 2
+    assert (await client.get("/api/nodes")).json()["count"] == 0
+
+    # 真正入库
+    resp = await client.post(
+        "/api/merge-text", json={"task_id": task_id, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["added"] == 2
+
+    # 再次 probe-text 相同文本：预览全部 skipped；merge-text 全跳过、无备份
+    resp = await client.post(
+        "/api/probe-text", json={"text": text, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["added_names"] == []
+    assert sorted(data["skipped_names"]) == ["d-1", "d-2"]
+    task_id2 = data["task_id"]
+    await _poll_until_done(client, task_id2)
+
+    resp = await client.post(
+        "/api/merge-text", json={"task_id": task_id2, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    applied = resp.json()
+    assert applied["added"] == 0
+    assert applied["skipped"] == 2
+    assert applied["backup_path"] is None
+
+
+@pytest.mark.anyio
+async def test_probe_text_bad_input_400(client: AsyncClient):
+    """空 text / 不可识别文本 / 缺 source -> 400 {"detail": ...} 不起任务。"""
+    resp = await client.post("/api/probe-text", json={"text": "", "source": "s"})
+    assert resp.status_code == 400
+    assert "detail" in resp.json()
+
+    resp = await client.post(
+        "/api/probe-text", json={"text": "hello not a sub", "source": "s"}
+    )
+    assert resp.status_code == 400
+    assert "detail" in resp.json()
+
+    resp = await client.post(
+        "/api/probe-text", json={"text": _vless_uri("x", "x.example.com")}
+    )
+    assert resp.status_code == 400
+
+
+@pytest.mark.anyio
+async def test_merge_text_before_done_or_unknown_400_404(client: AsyncClient):
+    """任务未 done -> 400；未知 task_id -> 404。"""
+    text = _vless_uri("w-1", "w1.example.com")
+    resp = await client.post(
+        "/api/probe-text", json={"text": text, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    task_id = resp.json()["task_id"]
+
+    # 任务还在跑（FakeProber 每节点 sleep 0.1s）就请求入库 -> 400
+    resp = await client.post(
+        "/api/merge-text", json={"task_id": task_id, "source": "manual"}
+    )
+    assert resp.status_code == 400
+    assert "detail" in resp.json()
+
+    # 未知 task_id -> 404
+    resp = await client.post(
+        "/api/merge-text", json={"task_id": "nope", "source": "manual"}
+    )
+    assert resp.status_code == 404
+
+
 # -- checkup（FakeProber 全 stable）-----------------------------------------------
 
 
