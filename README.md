@@ -25,8 +25,8 @@ python -m subhub
 2. **识别**：服务端解析出完整节点（凭据只在服务端内存流转，接口响应一律脱敏）；
 3. **测活**：点击开始测活，服务起自带 mihomo 核心子进程，对每个节点真实发 3 次探测（`http://www.gstatic.com/generate_204`），并内置一个必死对照节点做批次自检——对照节点竟然活了则整批结果作废；
 4. **整合入库**：测活完成后选择只收存活节点（stable/flaky），入库时按"server|port|protocol|username|password"指纹去重，写库前先快照备份到 `data/backups/`；
-5. **导出**："输出"页一键导出 `data/output/working-nodes.yaml`（clash 格式，含 🚀 节点选择 / ♻️ 自动选择 / 地区分组与 MATCH 规则），也支持 base64 节点列表、sing-box JSON；
-6. **手动接入 Clash Verge**：在 Clash Verge 中打开 **订阅 → 新建 → 类型选"本地"，导入文件 `data/output/working-nodes.yaml`**，再在订阅页启用该配置即可。全程由你手动完成，SubHub 不碰 Clash Verge 的任何文件。
+5. **导出**："输出"页选择格式后弹出系统"另存为"对话框，自行选择保存位置（Clash YAML 含 🚀 节点选择 / ♻️ 自动选择 / 地区分组与 MATCH 规则，也支持 base64 节点列表、sing-box JSON）；成功导出的 Clash 文件会记为首页展示的"主文件"；
+6. **手动接入 Clash Verge**：在 Clash Verge 中打开 **订阅 → 新建 → 类型选"本地"，导入你刚刚导出的 Clash YAML 文件**，再在订阅页启用该配置即可。全程由你手动完成，SubHub 不碰 Clash Verge 的任何文件。
 
 ## bin/mihomo.exe 探针核心
 

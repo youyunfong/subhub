@@ -382,8 +382,10 @@ def test_http_node_uri_not_treated_as_url():
 class _FakeResponse:
     """假 requests.Response。"""
 
-    def __init__(self, text: str, status: int = 200) -> None:
+    def __init__(self, text: str, status: int = 200, headers: dict | None = None) -> None:
         self.text = text
+        self.content = text.encode("utf-8")
+        self.headers = headers or {}
         self.status_code = status
 
     def raise_for_status(self) -> None:
@@ -444,6 +446,39 @@ def test_url_download_network_failure(monkeypatch):
     assert result.kind == "unknown"
     assert result.nodes == []
     assert "下载失败" in (result.note or "")
+
+
+def test_url_download_text_plain_without_charset_uses_utf8(monkeypatch):
+    """text/plain 无 charset：按 ISO-8859-1 解码会破坏 emoji/中文 YAML，应按 UTF-8。"""
+    import requests as requests_mod
+
+    from subhub.sniffers import detect as detect_mod
+
+    yaml_text = (
+        "proxies:\n"
+        "  - {name: '>🇳🇱NL|Ls|1218|TG@FProxies|', type: http, server: 1.2.3.4, port: 8080}\n"
+    )
+    raw = yaml_text.encode("utf-8")
+
+    class _Resp:
+        status_code = 200
+        headers = {"Content-Type": "text/plain"}
+        content = raw
+        text = raw.decode("latin-1")  # requests 无 charset 时的默认错误解码
+
+        def raise_for_status(self):
+            pass
+
+    class _Session:
+        trust_env = True
+
+        def get(self, u, timeout=None, headers=None):
+            return _Resp()
+
+    monkeypatch.setattr(requests_mod, "Session", lambda: _Session())
+    result = detect_mod.detect("https://sub.example.com/clash")
+    assert result.kind == "clash-yaml"
+    assert result.nodes[0]["name"] == ">🇳🇱NL|Ls|1218|TG@FProxies|"
 
 
 def test_url_download_uses_trust_env_false(monkeypatch):

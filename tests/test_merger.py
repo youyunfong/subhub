@@ -151,6 +151,63 @@ def test_merge_empty_nodes(store: Store):
     assert diff.skipped_names == []
 
 
+def test_merge_overwrite_preserves_health_and_merges_extra(
+    store: Store, data_dir: Path
+):
+    """覆盖模式：保留健康状态/first_seen，extra 旧字段打底新字段叠加，sources 合并。"""
+    old = make_proxy(name="old-name")
+    diff0 = merge(store, [old], "sub_a")
+    apply_merge(store, diff0, [old], "sub_a", data_dir=data_dir)
+    fp = store.all()[0].fingerprint
+    store.record_success(fp, 100)
+    store.record_failure(fp)
+    before = store.get(fp)
+    assert before.fail_streak == 1
+    assert before.avg_latency_ms == 100
+    assert before.last_alive is not None
+
+    # 同指纹（同 server/port/type/uuid）但换名、新增 udp、缺少旧 servername
+    incoming = make_proxy(name="new-name")
+    incoming.pop("servername")
+    incoming["udp"] = True
+
+    diff = merge(store, [incoming], "sub_b", overwrite=True)
+    assert diff.added_names == []
+    assert diff.skipped_names == []
+    assert diff.overwritten_names == ["new-name"]
+    apply_merge(store, diff, [incoming], "sub_b", data_dir=data_dir)
+
+    updated = store.get(fp)
+    assert updated.name == "new-name"
+    assert updated.extra["servername"] == "cdn.example.com"  # 旧字段保留
+    assert updated.extra["udp"] is True  # 新字段叠加
+    assert updated.fail_streak == 1
+    assert updated.avg_latency_ms == 100
+    assert updated.last_alive == before.last_alive
+    assert updated.first_seen == before.first_seen
+    assert updated.sources == ["sub_a", "sub_b"]
+
+
+def test_merge_overwrite_requires_alive_name(store: Store, data_dir: Path):
+    """alive_names 限制：不在名单里的重复节点不覆盖，计入 skipped。"""
+    old = make_proxy(name="keep-name")
+    diff0 = merge(store, [old], "sub_a")
+    apply_merge(store, diff0, [old], "sub_a", data_dir=data_dir)
+
+    incoming = make_proxy(name="dead-name")
+    diff = merge(store, [incoming], "sub_b", overwrite=True, alive_names={"other"})
+    assert diff.overwritten_names == []
+    assert diff.skipped_names == ["dead-name"]
+    apply_merge(store, diff, [incoming], "sub_b", data_dir=data_dir)
+    assert store.all()[0].name == "keep-name"
+
+    diff2 = merge(
+        store, [incoming], "sub_b", overwrite=True, alive_names={"dead-name"}
+    )
+    assert diff2.overwritten_names == ["dead-name"]
+    assert diff2.skipped_names == []
+
+
 # -- apply_merge 落库与备份 ---------------------------------------------------
 
 

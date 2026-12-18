@@ -32,6 +32,7 @@ export const api = {
       task_id: taskId,
       source,
       only_alive: !!opts.onlyAlive,
+      overwrite: !!opts.overwrite,
       dry_run: !!opts.dryRun,
     }),
   // 任务状态轮询
@@ -43,8 +44,12 @@ export const api = {
   deleteNode: (fingerprint) => request("DELETE", `/nodes/${fingerprint}`),
   // 移除历史
   getRemovals: () => request("GET", "/removals"),
-  // 导出
+  // 导出（exportNodesAs 会弹系统“另存为”选择保存位置）
   exportNodes: (format) => request("POST", "/export", { format }),
+  exportNodesAs: (format) =>
+    request("POST", "/export", { format, choose_path: true }),
+  // 首页概览
+  getHome: () => request("GET", "/home"),
   // 健康
   getHealth: () => request("GET", "/health"),
 };

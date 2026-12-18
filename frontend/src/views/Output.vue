@@ -27,7 +27,11 @@ const lastResult = ref(null); // {format, path, exported, skipped}
 async function doExport(fmt) {
   busy.value = fmt.key;
   try {
-    const data = await api.exportNodes(fmt.key);
+    const data = await api.exportNodesAs(fmt.key);
+    if (data.cancelled) {
+      message.info(t("output.cancelled"));
+      return;
+    }
     lastResult.value = { format: fmt.key, ...data };
     message.success(
       t("output.exported", { exported: data.exported, skipped: data.skipped })
@@ -64,7 +68,6 @@ async function copyPath() {
 
 <template>
   <div class="page">
-    <h2 class="page-title">{{ t('output.title') }}</h2>
     <p class="page-subtitle">{{ t('output.subtitle') }}</p>
 
     <n-grid :cols="3" :x-gap="16" responsive="screen" item-responsive>

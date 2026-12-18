@@ -10,7 +10,6 @@ import {
   NDataTable,
   NInput,
   NProgress,
-  NSpace,
   NTag,
   useDialog,
   useMessage,
@@ -33,6 +32,7 @@ const probeFailedMsg = ref("");
 const results = ref([]); // done 后的逐节点结果
 const selfCheckPassed = ref(true);
 const onlyAlive = ref(true);
+const overwriteExisting = ref(false);
 const merging = ref(false);
 const mergeDone = ref(null); // apply 结果 {added, skipped, backup_path}
 
@@ -55,10 +55,10 @@ const progressPercent = computed(() => {
 });
 
 const previewColumns = computed(() => [
-  { title: t("integrate.previewCols")[0], key: "name", ellipsis: { tooltip: true } },
-  { title: t("integrate.previewCols")[1], key: "type", width: 90 },
-  { title: t("integrate.previewCols")[2], key: "server", ellipsis: { tooltip: true } },
-  { title: t("integrate.previewCols")[3], key: "port", width: 80 },
+  { title: t("integrate.previewCols.0"), key: "name", ellipsis: { tooltip: true } },
+  { title: t("integrate.previewCols.1"), key: "type", width: 90 },
+  { title: t("integrate.previewCols.2"), key: "server", ellipsis: { tooltip: true } },
+  { title: t("integrate.previewCols.3"), key: "port", width: 80 },
 ]);
 
 const resultColumns = computed(() => [
@@ -70,7 +70,7 @@ const resultColumns = computed(() => [
     render(row) {
       return h(
         NTag,
-        { size: "small", type: verdictTagType[row.verdict] || "default" },
+        { size: "small", bordered: false, type: verdictTagType[row.verdict] || "default" },
         { default: () => t(`integrate.verdict.${row.verdict}`) || row.verdict }
       );
     },
@@ -112,18 +112,22 @@ async function doParse() {
     phase.value = "recognized";
     results.value = [];
     mergeDone.value = null;
+    probeFailedMsg.value = "";
     if (parseResult.value.node_count === 0) {
       message.warning(parseResult.value.note || t("integrate.emptyInput"));
-    } else {
-      message.success(
-        `${t("integrate.resultTitle")}: ${parseResult.value.kind} × ${parseResult.value.node_count}`
-      );
+      return;
     }
+    message.success(
+      `${t("integrate.resultTitle")}: ${parseResult.value.kind} × ${parseResult.value.node_count}`
+    );
   } catch (e) {
     message.error(`${t("common.error")}: ${e.message}`);
+    return;
   } finally {
     parsing.value = false;
   }
+  // 识别成功后自动开始测活，无需再点「测活」
+  await doProbe();
 }
 
 async function doProbe() {
@@ -164,6 +168,7 @@ async function doMergePreview() {
   try {
     const prev = await api.mergeText(taskId.value, source.value, {
       onlyAlive: onlyAlive.value,
+      overwrite: overwriteExisting.value,
       dryRun: true,
     });
     merging.value = false;
@@ -171,6 +176,7 @@ async function doMergePreview() {
       title: t("integrate.confirmMergeTitle"),
       content: t("integrate.confirmMergeBody", {
         added: prev.added,
+        overwritten: prev.overwritten ?? 0,
         skipped: prev.skipped,
       }),
       positiveText: t("integrate.confirm"),
@@ -188,12 +194,14 @@ async function applyMerge() {
   try {
     const applied = await api.mergeText(taskId.value, source.value, {
       onlyAlive: onlyAlive.value,
+      overwrite: overwriteExisting.value,
     });
     mergeDone.value = applied;
-    if (applied.added > 0) {
+    if (applied.added > 0 || (applied.overwritten ?? 0) > 0) {
       message.success(
         t("integrate.mergeDone", {
           added: applied.added,
+          overwritten: applied.overwritten ?? 0,
           skipped: applied.skipped,
           backup: applied.backup_path,
         })
@@ -222,145 +230,309 @@ function resetAll() {
 </script>
 
 <template>
-  <div class="page">
-    <h2 class="page-title">{{ t('integrate.title') }}</h2>
+  <div class="page integrate-page">
     <p class="page-subtitle">{{ t('integrate.subtitle') }}</p>
 
-    <n-card size="small">
-      <n-input
-        v-model:value="text"
-        type="textarea"
-        :rows="10"
-        :placeholder="t('integrate.placeholder')"
-      />
-      <n-space style="margin-top: 12px">
-        <n-button type="primary" :loading="parsing" @click="doParse">
-          {{ parsing ? t('integrate.recognizing') : t('integrate.recognize') }}
-        </n-button>
-        <n-button
-          v-if="phase !== 'input'"
-          quaternary
-          @click="resetAll"
-        >
-          {{ t('integrate.reset') }}
-        </n-button>
-      </n-space>
-    </n-card>
+    <div class="workspace">
+      <!-- 左：输入 -->
+      <n-card size="small" class="input-card">
+        <template #header>
+          <span class="card-title">{{ t('integrate.inputTitle') }}</span>
+        </template>
+        <n-input
+          v-model:value="text"
+          type="textarea"
+          :rows="10"
+          :placeholder="t('integrate.placeholder')"
+        />
+        <div class="input-actions">
+          <n-button
+            type="primary"
+            :loading="parsing || probing"
+            :disabled="parsing || probing"
+            @click="doParse"
+          >
+            {{
+              parsing
+                ? t('integrate.recognizing')
+                : probing
+                  ? t('integrate.probing')
+                  : t('integrate.recognize')
+            }}
+          </n-button>
+          <n-button v-if="phase !== 'input'" quaternary @click="resetAll">
+            {{ t('integrate.reset') }}
+          </n-button>
+        </div>
+      </n-card>
 
-    <!-- 识别结果 -->
-    <n-card
-      v-if="parseResult"
-      :title="t('integrate.resultTitle')"
-      size="small"
-      style="margin-top: 16px"
-    >
-      <n-space align="center" size="small" style="margin-bottom: 12px">
-        <n-tag :type="kindTagType[parseResult.kind] || 'default'">
-          {{ parseResult.kind }}
-        </n-tag>
-        <n-tag>{{ t('integrate.nodeCount') }}: {{ parseResult.node_count }}</n-tag>
-        <n-tag v-if="parseResult.downloaded_from" type="info">
-          {{ t('integrate.downloadedFrom') }}: {{ parseResult.downloaded_from }}
-        </n-tag>
-      </n-space>
-      <n-alert
-        v-if="parseResult.note"
-        type="info"
-        :show-icon="false"
-        style="margin-bottom: 12px"
-      >
-        {{ t('integrate.note') }}: {{ parseResult.note }}
-      </n-alert>
-      <n-data-table
-        v-if="parseResult.nodes_preview.length"
-        :columns="previewColumns"
-        :data="parseResult.nodes_preview"
-        :row-key="(_, i) => i"
-        size="small"
-        :max-height="280"
-      />
-      <n-space style="margin-top: 16px">
-        <n-button
-          type="primary"
-          :disabled="parseResult.node_count === 0 || probing"
-          :loading="probing"
-          @click="doProbe"
-        >
-          {{ probing ? t('integrate.probing') : (phase === 'probed' ? t('integrate.reProbe') : t('integrate.probe')) }}
-        </n-button>
-      </n-space>
-    </n-card>
+      <!-- 右：识别与测活 -->
+      <n-card size="small" class="work-card">
+        <template #header>
+          <span class="card-title">{{ t('integrate.workTitle') }}</span>
+        </template>
 
-    <!-- 测活进度 -->
-    <n-card
-      v-if="phase === 'probing'"
-      :title="t('integrate.progress')"
-      size="small"
-      style="margin-top: 16px"
-    >
-      <n-progress
-        type="line"
-        :percentage="progressPercent"
-        processing
-      />
-      <p style="margin: 8px 0 0">
-        {{ t('integrate.progressOf', { done: progress.done, total: progress.total }) }}
-        <span v-if="progress.last_name" class="mono" style="opacity: 0.75">
-          · {{ t('integrate.current', { name: progress.last_name }) }}
-        </span>
-      </p>
-    </n-card>
+        <div v-if="!parseResult" class="guide">
+          <div class="guide-title">{{ t('integrate.guideTitle') }}</div>
+          <ol class="guide-steps">
+            <li>{{ t('integrate.guide1') }}</li>
+            <li>{{ t('integrate.guide2') }}</li>
+            <li>{{ t('integrate.guide3') }}</li>
+          </ol>
+        </div>
 
-    <!-- 测活结果 -->
-    <n-card
-      v-if="phase === 'probed' && results.length"
-      :title="t('integrate.probeResultTitle')"
-      size="small"
-      style="margin-top: 16px"
-    >
-      <n-alert
-        v-if="!selfCheckPassed"
-        type="warning"
-        style="margin-bottom: 12px"
-      >
-        {{ t('integrate.selfCheckWarn') }}
-      </n-alert>
-      <n-data-table
-        :columns="resultColumns"
-        :data="results"
-        :row-key="(row) => row.name"
-        size="small"
-        :max-height="320"
-      />
-      <n-space align="center" style="margin-top: 16px">
-        <n-button
-          type="primary"
-          :loading="merging"
-          :disabled="!taskId"
-          @click="doMergePreview"
-        >
-          {{ merging ? t('integrate.merging') : t('integrate.merge') }}
-        </n-button>
-        <n-checkbox v-model:checked="onlyAlive">
-          {{ t('integrate.mergeOnlyAlive') }}
-        </n-checkbox>
-      </n-space>
-    </n-card>
+        <template v-else>
+          <div class="result-tags">
+            <n-tag :type="kindTagType[parseResult.kind] || 'default'" :bordered="false">
+              {{ parseResult.kind }}
+            </n-tag>
+            <n-tag :bordered="false">
+              {{ t('integrate.nodeCount') }}: {{ parseResult.node_count }}
+            </n-tag>
+            <n-tag
+              v-if="parseResult.downloaded_from"
+              type="info"
+              :bordered="false"
+              class="download-tag"
+            >
+              {{ t('integrate.downloadedFrom') }}: {{ parseResult.downloaded_from }}
+            </n-tag>
+          </div>
 
-    <!-- 入库完成摘要 -->
-    <n-card
-      v-if="mergeDone"
-      :title="t('integrate.mergePreviewTitle')"
-      size="small"
-      style="margin-top: 16px"
-    >
-      <n-space size="small">
-        <n-tag type="success">{{ t('integrate.willAdd', { n: mergeDone.added }) }}</n-tag>
-        <n-tag type="warning">{{ t('integrate.willSkip', { n: mergeDone.skipped }) }}</n-tag>
-      </n-space>
-      <p v-if="mergeDone.backup_path" class="mono" style="margin: 10px 0 0">
-        {{ mergeDone.backup_path }}
-      </p>
-    </n-card>
+          <n-alert v-if="parseResult.note" type="info" :show-icon="false" class="note-alert">
+            {{ t('integrate.note') }}: {{ parseResult.note }}
+          </n-alert>
+
+          <!-- 识别结果 / 测活中 -->
+          <template v-if="phase === 'recognized' || phase === 'probing'">
+            <n-data-table
+              v-if="parseResult.nodes_preview.length"
+              :columns="previewColumns"
+              :data="parseResult.nodes_preview"
+              :row-key="(_, i) => i"
+              size="small"
+              :max-height="240"
+            />
+            <div v-if="phase === 'probing'" class="progress-block">
+              <div class="progress-title">{{ t('integrate.progress') }}</div>
+              <n-progress type="line" :percentage="progressPercent" processing />
+              <p class="progress-text">
+                {{ t('integrate.progressOf', { done: progress.done, total: progress.total }) }}
+                <span v-if="progress.last_name" class="mono current-name">
+                  · {{ t('integrate.current', { name: progress.last_name }) }}
+                </span>
+              </p>
+            </div>
+            <div v-if="phase === 'recognized'" class="action-row">
+              <n-button
+                type="primary"
+                :disabled="parseResult.node_count === 0"
+                @click="doProbe"
+              >
+                {{ t('integrate.probe') }}
+              </n-button>
+            </div>
+          </template>
+
+          <!-- 测活结果 -->
+          <template v-if="phase === 'probed'">
+            <n-alert v-if="!selfCheckPassed" type="warning" class="self-check-alert">
+              {{ t('integrate.selfCheckWarn') }}
+            </n-alert>
+            <n-data-table
+              v-if="results.length"
+              :columns="resultColumns"
+              :data="results"
+              :row-key="(row) => row.name"
+              size="small"
+              :max-height="260"
+            />
+            <div class="action-row">
+              <n-button
+                type="primary"
+                :loading="merging"
+                :disabled="!taskId"
+                @click="doMergePreview"
+              >
+                {{ merging ? t('integrate.merging') : t('integrate.merge') }}
+              </n-button>
+              <n-checkbox v-model:checked="onlyAlive">
+                {{ t('integrate.mergeOnlyAlive') }}
+              </n-checkbox>
+              <n-checkbox v-model:checked="overwriteExisting">
+                {{ t('integrate.mergeOverwrite') }}
+              </n-checkbox>
+              <n-button quaternary :disabled="probing" @click="doProbe">
+                {{ t('integrate.reProbe') }}
+              </n-button>
+            </div>
+          </template>
+
+          <n-alert v-if="probeFailedMsg" type="error" class="probe-failed">
+            {{ probeFailedMsg }}
+          </n-alert>
+
+          <!-- 入库结果 -->
+          <div v-if="mergeDone" class="merge-done">
+            <div class="merge-done-title">{{ t('integrate.mergeDoneTitle') }}</div>
+            <div class="merge-done-tags">
+              <n-tag type="success" :bordered="false">
+                {{ t('integrate.willAdd', { n: mergeDone.added }) }}
+              </n-tag>
+              <n-tag v-if="mergeDone.overwritten" type="info" :bordered="false">
+                {{ t('integrate.willOverwrite', { n: mergeDone.overwritten }) }}
+              </n-tag>
+              <n-tag type="warning" :bordered="false">
+                {{ t('integrate.willSkip', { n: mergeDone.skipped }) }}
+              </n-tag>
+            </div>
+            <p v-if="mergeDone.backup_path" class="mono backup-path">
+              {{ mergeDone.backup_path }}
+            </p>
+          </div>
+        </template>
+      </n-card>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.page.integrate-page {
+  max-width: 1180px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.35fr);
+  gap: 16px;
+  align-items: start;
+}
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+}
+.input-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.work-card {
+  min-height: 300px;
+}
+.guide {
+  padding: 6px 0 4px;
+  color: #667085;
+}
+.guide-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+  margin-bottom: 12px;
+}
+.guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: 12px;
+}
+.guide-steps li {
+  counter-increment: step;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.guide-steps li::before {
+  content: counter(step);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(24, 160, 88, 0.12);
+  color: #18a058;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+.result-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.download-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-alert {
+  margin-bottom: 12px;
+}
+.progress-block {
+  margin-top: 14px;
+}
+.progress-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+  margin-bottom: 8px;
+}
+.progress-text {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #667085;
+}
+.current-name {
+  margin-left: 4px;
+  color: #98a2b3;
+}
+.action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}
+.self-check-alert {
+  margin-bottom: 12px;
+}
+.probe-failed {
+  margin-top: 12px;
+}
+.merge-done {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #eef0f3;
+}
+.merge-done-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+  margin-bottom: 8px;
+}
+.merge-done-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backup-path {
+  margin: 10px 0 0;
+  color: #667085;
+  font-size: 12px;
+  word-break: break-all;
+}
+@media (max-width: 880px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

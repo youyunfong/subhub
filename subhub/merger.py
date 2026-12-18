@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,12 +23,15 @@ DEFAULT_DATA_DIR = Path("data")
 
 @dataclass
 class MergeDiff:
-    """一次 merge 的差异结果：新增/跳过明细 + 来源。"""
+    """一次 merge 的差异结果：新增/覆盖/跳过明细 + 来源。"""
 
     added_nodes: list[dict]  # 新增节点的 mihomo proxy dict（原样保留）
     added_names: list[str]
     skipped_names: list[str]
     source: str
+    # 覆盖已有节点：合并后的完整 Node（保留健康状态，见 merge() 说明）
+    overwritten_names: list[str] = field(default_factory=list)
+    overwrite_nodes: list[Node] = field(default_factory=list)
 
 
 def node_to_mihomo_proxy(node: Node) -> dict:
@@ -53,31 +56,75 @@ def node_to_mihomo_proxy(node: Node) -> dict:
     return proxy
 
 
-def merge(store: Store, nodes: list[dict], source: str) -> MergeDiff:
+def merge(
+    store: Store,
+    nodes: list[dict],
+    source: str,
+    *,
+    overwrite: bool = False,
+    alive_names: set[str] | None = None,
+) -> MergeDiff:
     """对一批 mihomo proxy dict 计算合并差异，不写库。
 
     逐条 node_from_mihomo_proxy 建 Node（source 进 sources），指纹在库中
     已存在（或本批内重复出现）则跳过并记名，否则进 added。
+
+    overwrite=True 时对库中同指纹节点生成覆盖项：
+    - 仅当该节点在 alive_names 中（alive_names=None 表示不限制，传空集合
+      表示全部不允许）才覆盖；
+    - 保留原节点 first_seen / last_alive / avg_latency_ms / fail_streak；
+    - extra 以旧字段打底、新字段叠加（新值优先），避免不完整的新配置把
+      旧传输参数冲掉；name 优先用新节点的非空名称；
+    - sources 取旧 ∪ 新。
     """
     added_nodes: list[dict] = []
     added_names: list[str] = []
     skipped_names: list[str] = []
+    overwritten_names: list[str] = []
+    overwrite_nodes: list[Node] = []
     batch_seen: set[str] = set()
 
     for proxy in nodes:
         node = node_from_mihomo_proxy(proxy, source)
-        if node.fingerprint in batch_seen or store.get(node.fingerprint) is not None:
-            skipped_names.append(str(proxy.get("name", "")))
+        name = str(proxy.get("name", ""))
+        if node.fingerprint in batch_seen:
+            skipped_names.append(name)
             continue
-        batch_seen.add(node.fingerprint)
-        added_nodes.append(dict(proxy))
-        added_names.append(node.name)
+        existing = store.get(node.fingerprint)
+        if existing is None:
+            batch_seen.add(node.fingerprint)
+            added_nodes.append(dict(proxy))
+            added_names.append(node.name)
+            continue
+        if overwrite and (alive_names is None or node.name in alive_names):
+            batch_seen.add(node.fingerprint)
+            merged = Node(
+                name=node.name or existing.name,
+                protocol=existing.protocol,
+                server=existing.server,
+                port=existing.port,
+                username=existing.username,
+                password=existing.password,
+                extra={**existing.extra, **node.extra},
+                fingerprint=existing.fingerprint,
+                first_seen=existing.first_seen,
+                last_alive=existing.last_alive,
+                avg_latency_ms=existing.avg_latency_ms,
+                fail_streak=existing.fail_streak,
+                sources=list(dict.fromkeys(existing.sources + node.sources)),
+            )
+            overwrite_nodes.append(merged)
+            overwritten_names.append(merged.name)
+            continue
+        skipped_names.append(name)
 
     return MergeDiff(
         added_nodes=added_nodes,
         added_names=added_names,
         skipped_names=skipped_names,
         source=source,
+        overwritten_names=overwritten_names,
+        overwrite_nodes=overwrite_nodes,
     )
 
 
@@ -102,7 +149,7 @@ def apply_merge(
     source: str,
     data_dir: Path | str | None = None,
 ) -> Path:
-    """执行 merge 算出的差异：先快照备份，再 upsert added 部分。
+    """执行 merge 算出的差异：先快照备份，再 upsert added 与 overwrite 部分。
 
     upsert 幂等（同指纹合并 sources、保留 first_seen），重复调用无副作用；
     diff.added_nodes 为空时按 added_names 从 nodes 里复原待写条目。
@@ -110,9 +157,11 @@ def apply_merge(
     """
     backup_path = snapshot_nodes(store, data_dir)
     proxies = diff.added_nodes
-    if not proxies:
+    if not proxies and diff.added_names:
         wanted = set(diff.added_names)
         proxies = [p for p in nodes if str(p.get("name", "")) in wanted]
     for proxy in proxies:
         store.upsert(node_from_mihomo_proxy(proxy, source))
+    for node in diff.overwrite_nodes:
+        store.upsert(node)
     return backup_path

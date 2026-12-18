@@ -1,8 +1,11 @@
-/* 全局样式：交给 naive-ui 主题，这里只做最基础的页面骨架。 */
+/* 全局样式：交给 naive-ui 浅色主题，这里只做最基础的页面骨架。 */
 
 body {
   margin: 0;
   font-family: system-ui, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+  background: #f5f6f8;
+  color: #1f2329;
+  -webkit-font-smoothing: antialiased;
 }
 
 #app {
@@ -10,21 +13,15 @@ body {
 }
 
 .page {
-  max-width: 980px;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 20px 24px 48px;
-}
-
-.page-title {
-  font-size: 22px;
-  font-weight: 600;
-  margin: 0 0 4px;
+  padding: 24px 28px 48px;
 }
 
 .page-subtitle {
-  opacity: 0.75;
-  margin: 0 0 20px;
-  font-size: 14px;
+  color: #667085;
+  margin: 0 0 18px;
+  font-size: 13.5px;
 }
 
 .mono {

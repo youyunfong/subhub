@@ -142,6 +142,14 @@ def _download(url: str) -> tuple[str | None, str | None]:
             headers={"User-Agent": "clash-verge/1.7.7"},
         )
         resp.raise_for_status()
+        # text/plain 常不带 charset，requests 会按 ISO-8859-1 解码，把 UTF-8
+        # 的 emoji/中文变成非法控制字符导致 YAML 解析失败；无 charset 时优先 UTF-8。
+        ctype = str(resp.headers.get("Content-Type", ""))
+        if "charset=" not in ctype.lower():
+            try:
+                return resp.content.decode("utf-8-sig"), None
+            except UnicodeDecodeError:
+                pass
         return resp.text, None
     except requests.RequestException as exc:
         return None, f"下载失败：{type(exc).__name__}: {exc}"

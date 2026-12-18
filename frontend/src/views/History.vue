@@ -83,7 +83,6 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <h2 class="page-title">{{ t('history.title') }}</h2>
     <p class="page-subtitle">{{ t('history.subtitle') }}</p>
 
     <n-card size="small">

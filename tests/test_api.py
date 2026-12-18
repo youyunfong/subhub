@@ -24,6 +24,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 import subhub.app as app_module
+from subhub import savedialog
 from subhub.app import create_app
 from subhub.prober import ProbeReport, ProbeResult
 
@@ -206,6 +207,51 @@ async def test_merge_preview_then_apply(client: AsyncClient):
     assert "username" not in node
     assert "password" not in node
     assert node["name"] == "node-a"
+
+
+@pytest.mark.anyio
+async def test_merge_apply_overwrite_existing_preserves_health(client: AsyncClient):
+    """overwrite=true：同指纹覆盖 name/extra，保留健康状态，sources 合并。"""
+    old = _proxy("old-name", "ow.example.com")
+    resp = await client.post(
+        "/api/merge/apply", json={"nodes": [old], "source": "sub_a"}
+    )
+    assert resp.status_code == 200
+    task_id = (await client.post("/api/checkup")).json()["task_id"]
+    assert (await _poll_until_done(client, task_id))["status"] == "done"
+    before = (await client.get("/api/nodes")).json()["nodes"][0]
+    assert before["avg_latency_ms"] == 120
+    assert before["last_alive"] is not None
+
+    incoming = _proxy("new-name", "ow.example.com")
+    incoming["tls"] = True
+    incoming["sni"] = "new.example.com"
+    resp = await client.post(
+        "/api/merge", json={"nodes": [incoming], "source": "sub_b", "overwrite": True}
+    )
+    assert resp.status_code == 200
+    preview = resp.json()
+    assert preview["overwritten_names"] == ["new-name"]
+    assert preview["skipped_names"] == []
+
+    resp = await client.post(
+        "/api/merge/apply",
+        json={"nodes": [incoming], "source": "sub_b", "overwrite": True},
+    )
+    assert resp.status_code == 200
+    applied = resp.json()
+    assert applied["added"] == 0
+    assert applied["overwritten"] == 1
+    assert applied["skipped"] == 0
+
+    nodes = (await client.get("/api/nodes")).json()["nodes"]
+    assert len(nodes) == 1
+    node = nodes[0]
+    assert node["name"] == "new-name"
+    assert node["avg_latency_ms"] == 120
+    assert node["last_alive"] == before["last_alive"]
+    assert node["fail_streak"] == 0
+    assert node["sources"] == ["sub_a", "sub_b"]
 
 
 @pytest.mark.anyio
@@ -415,6 +461,69 @@ async def test_merge_text_before_done_or_unknown_400_404(client: AsyncClient):
     assert resp.status_code == 404
 
 
+@pytest.mark.anyio
+async def test_merge_text_overwrite_alive_and_default_skip(client: AsyncClient):
+    """merge-text overwrite：存活重复节点被覆盖；不传 overwrite 仍默认跳过。"""
+    text1 = _vless_uri("ov-1", "ov1.example.com")
+    resp = await client.post(
+        "/api/probe-text", json={"text": text1, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    task_id = resp.json()["task_id"]
+    await _poll_until_done(client, task_id)
+    resp = await client.post(
+        "/api/merge-text",
+        json={"task_id": task_id, "source": "manual", "only_alive": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["added"] == 1
+    assert resp.json()["overwritten"] == 0
+
+    # 同指纹（同 server/port/type/uuid）换名重测：overwrite=true 应覆盖
+    text2 = _vless_uri("ov-1-new", "ov1.example.com")
+    resp = await client.post(
+        "/api/probe-text", json={"text": text2, "source": "manual"}
+    )
+    task_id2 = resp.json()["task_id"]
+    await _poll_until_done(client, task_id2)
+    resp = await client.post(
+        "/api/merge-text",
+        json={
+            "task_id": task_id2,
+            "source": "manual",
+            "only_alive": True,
+            "overwrite": True,
+        },
+    )
+    assert resp.status_code == 200
+    applied = resp.json()
+    assert applied["added"] == 0
+    assert applied["overwritten"] == 1
+    assert applied["skipped"] == 0
+    assert applied["backup_path"] is not None
+    nodes = (await client.get("/api/nodes")).json()["nodes"]
+    assert len(nodes) == 1
+    assert nodes[0]["name"] == "ov-1-new"
+
+    # 再来一次同指纹、不传 overwrite：默认跳过、不写库
+    text3 = _vless_uri("ov-1-skip", "ov1.example.com")
+    resp = await client.post(
+        "/api/probe-text", json={"text": text3, "source": "manual"}
+    )
+    task_id3 = resp.json()["task_id"]
+    await _poll_until_done(client, task_id3)
+    resp = await client.post(
+        "/api/merge-text",
+        json={"task_id": task_id3, "source": "manual", "only_alive": True},
+    )
+    assert resp.status_code == 200
+    skipped = resp.json()
+    assert skipped["added"] == 0
+    assert skipped["overwritten"] == 0
+    assert skipped["skipped"] == 1
+    assert skipped["backup_path"] is None
+
+
 # -- checkup（FakeProber 全 stable）-----------------------------------------------
 
 
@@ -482,6 +591,68 @@ async def test_export_unknown_format_400(client: AsyncClient):
     assert "detail" in resp.json()
 
 
+@pytest.mark.anyio
+async def test_export_choose_path_writes_file_and_sets_main_file(
+    client: AsyncClient, tmp_path: Path, monkeypatch
+):
+    """choose_path=true：走系统对话框写用户所选文件，并记为首页主文件。"""
+    nodes = [_proxy("s-1", "s1.example.com")]
+    resp = await client.post(
+        "/api/merge/apply", json={"nodes": nodes, "source": "manual"}
+    )
+    assert resp.status_code == 200
+
+    target = tmp_path / "exported" / "my-working.yaml"
+    target.parent.mkdir()
+    seen: dict = {}
+
+    def fake_dialog(**kwargs):
+        seen.update(kwargs)
+        return str(target)
+
+    monkeypatch.setattr(savedialog, "ask_save_path", fake_dialog)
+
+    resp = await client.post(
+        "/api/export", json={"format": "clash", "choose_path": True}
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "cancelled" not in data
+    assert data["path"] == str(target)
+    assert data["exported"] == 1
+    assert target.is_file()
+    assert seen["initial_file"] == "working-nodes.yaml"
+    assert seen["initial_dir"] == savedialog.desktop_dir()
+    assert seen["defaultextension"] == ".yaml"
+
+    home = (await client.get("/api/home")).json()
+    assert home["main_file"]["exists"] is True
+    assert home["main_file"]["path"] == str(target)
+    assert home["main_file"]["node_count"] == 1
+
+
+@pytest.mark.anyio
+async def test_export_choose_path_cancel(client: AsyncClient, monkeypatch):
+    """choose_path=true 用户取消：返回 cancelled，不写文件不改主文件。"""
+    nodes = [_proxy("s-2", "s2.example.com")]
+    resp = await client.post(
+        "/api/merge/apply", json={"nodes": nodes, "source": "manual"}
+    )
+    assert resp.status_code == 200
+    monkeypatch.setattr(savedialog, "ask_save_path", lambda **kwargs: None)
+
+    resp = await client.post(
+        "/api/export", json={"format": "clash", "choose_path": True}
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["cancelled"] is True
+    assert data["path"] is None
+
+    home = (await client.get("/api/home")).json()
+    assert home["main_file"]["exists"] is False
+
+
 # -- nodes 删除 / removals -------------------------------------------------------
 
 
@@ -525,6 +696,76 @@ async def test_health_fresh_store(client: AsyncClient):
     assert health["overdue"] is True
     assert health["last_checkup"] is None
     assert health["version"] == "0.1.0"
+
+
+# -- home dashboard ---------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_home_empty_store(client: AsyncClient):
+    """空库首页：主文件不存在、节点/地区为空。"""
+    resp = await client.get("/api/home")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["main_file"]["exists"] is False
+    assert data["main_file"]["format"] == "clash"
+    assert data["summary"] == {
+        "total": 0,
+        "valid": 0,
+        "suspected_public": 0,
+        "avg_latency_ms": None,
+        "fastest": None,
+        "regions": 0,
+    }
+    assert data["regions"] == []
+    assert data["nodes"] == []
+
+
+@pytest.mark.anyio
+async def test_home_reports_node_file_and_public_flag(client: AsyncClient):
+    """入库 + 体检 + 导出后：有效节点/地区/延迟/疑似公共标记与脱敏主文件预览。"""
+    nodes = [
+        _proxy(">🇳🇱NL|Ls|1128|TG@FProxies| 10", "n1.example.com"),
+        _proxy("bucharest-blade4-rack451", "n2.example.com"),
+    ]
+    resp = await client.post(
+        "/api/merge/apply", json={"nodes": nodes, "source": "manual"}
+    )
+    assert resp.status_code == 200
+
+    task_id = (await client.post("/api/checkup")).json()["task_id"]
+    data = await _poll_until_done(client, task_id)
+    assert data["status"] == "done"
+
+    resp = await client.post("/api/export", json={"format": "clash"})
+    assert resp.status_code == 200
+
+    resp = await client.get("/api/home")
+    assert resp.status_code == 200
+    home = resp.json()
+
+    main_file = home["main_file"]
+    assert main_file["exists"] is True
+    assert main_file["format"] == "clash"
+    assert main_file["filename"] == "working-nodes.yaml"
+    assert main_file["updated_at"] is not None
+    assert main_file["node_count"] == 2
+    assert "preview" not in main_file
+
+    summary = home["summary"]
+    assert summary["total"] == 2
+    assert summary["valid"] == 2
+    assert summary["suspected_public"] == 1
+    assert summary["avg_latency_ms"] == 120
+    assert summary["regions"] == 2
+    assert summary["fastest"]["latency_ms"] == 120
+
+    flags = {n["name"]: n["suspected_public"] for n in home["nodes"]}
+    assert flags[">🇳🇱NL|Ls|1128|TG@FProxies| 10"] is True
+    assert flags["bucharest-blade4-rack451"] is False
+    regions = {r["region"]: r for r in home["regions"]}
+    assert regions["🇳🇱 荷兰"]["valid"] == 1
+    assert regions["🇷🇴 罗马尼亚"]["avg_latency_ms"] == 120
 
 
 # -- WebSocket（增强通道）----------------------------------------------------------
